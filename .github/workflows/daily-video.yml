@@ -1,0 +1,143 @@
+name: Daily video
+
+# Generates one video per day and cross-posts it through Upload-Post.
+#
+# Setup (see docs/daily-video-routine.md for the full walkthrough):
+#   1. Repository secrets: MPT_LLM_API_KEY, MPT_PEXELS_API_KEYS,
+#      MPT_UPLOAD_POST_API_KEY, MPT_UPLOAD_POST_USERNAME.
+#   2. Repository variables: MPT_LLM_PROVIDER (for example "openai"), and
+#      optionally MPT_UPLOAD_POST_PLATFORMS and
+#      MPT_UPLOAD_POST_YOUTUBE_PRIVACY_STATUS.
+#   3. Edit daily_topics.toml with your own rotation.
+#
+# GitHub only runs `schedule` from the repository's default branch, so this file
+# has to be merged before the cron fires. GitHub also disables scheduled
+# workflows after 60 days without repository activity.
+
+on:
+  schedule:
+    # 07:25 UTC: 09:25 in Paris during summer time, 08:25 in winter. GitHub cron
+    # is always UTC and does not follow DST. A non-zero minute avoids the
+    # top-of-hour queue, where scheduled runs are delayed the most.
+    - cron: "25 7 * * *"
+  workflow_dispatch:
+    inputs:
+      subject:
+        description: "One-off subject; bypasses the rotation"
+        required: false
+        type: string
+      topic_index:
+        description: "0-based topic index; bypasses date-based rotation"
+        required: false
+        type: string
+      date:
+        description: "Run date used for rotation (YYYY-MM-DD)"
+        required: false
+        type: string
+      publish:
+        description: "Cross-post the generated video"
+        type: boolean
+        default: true
+      dry_run:
+        description: "Only resolve the topic and print the command"
+        type: boolean
+        default: false
+
+# One video at a time: concurrent runs would publish twice to the same accounts.
+concurrency:
+  group: daily-video
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  daily-video:
+    name: Generate and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen --python 3.11
+
+      - name: Ensure ffmpeg is available
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+
+      - name: Generate and publish the daily video
+        env:
+          # Credentials are read from the environment and applied to the
+          # in-memory config; nothing is written to config.toml.
+          MPT_APP_LLM_PROVIDER: ${{ vars.MPT_LLM_PROVIDER }}
+          MPT_LLM_API_KEY: ${{ secrets.MPT_LLM_API_KEY }}
+          MPT_APP_PEXELS_API_KEYS: ${{ secrets.MPT_PEXELS_API_KEYS }}
+          MPT_APP_UPLOAD_POST_ENABLED: "true"
+          MPT_APP_UPLOAD_POST_AUTO_UPLOAD: "true"
+          MPT_APP_UPLOAD_POST_API_KEY: ${{ secrets.MPT_UPLOAD_POST_API_KEY }}
+          MPT_APP_UPLOAD_POST_USERNAME: ${{ secrets.MPT_UPLOAD_POST_USERNAME }}
+          MPT_APP_UPLOAD_POST_PLATFORMS: ${{ vars.MPT_UPLOAD_POST_PLATFORMS }}
+          MPT_APP_UPLOAD_POST_YOUTUBE_PRIVACY_STATUS: ${{ vars.MPT_UPLOAD_POST_YOUTUBE_PRIVACY_STATUS }}
+          # Edge subtitles avoid downloading a Whisper model on every run.
+          MPT_APP_SUBTITLE_PROVIDER: edge
+          INPUT_SUBJECT: ${{ inputs.subject }}
+          INPUT_TOPIC_INDEX: ${{ inputs.topic_index }}
+          INPUT_DATE: ${{ inputs.date }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=(--summary-file daily-video-summary.json)
+          if [ -n "${INPUT_SUBJECT:-}" ]; then
+            args+=(--subject "$INPUT_SUBJECT")
+          fi
+          if [ -n "${INPUT_TOPIC_INDEX:-}" ]; then
+            args+=(--topic-index "$INPUT_TOPIC_INDEX")
+          fi
+          if [ -n "${INPUT_DATE:-}" ]; then
+            args+=(--date "$INPUT_DATE")
+          fi
+          # Scheduled runs send no inputs, so the defaults have to publish.
+          if [ "${INPUT_PUBLISH:-true}" != "true" ]; then
+            args+=(--no-publish)
+          fi
+          if [ "${INPUT_DRY_RUN:-false}" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          uv run --no-sync python daily_video.py "${args[@]}"
+
+      - name: Upload run summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-video-summary
+          path: daily-video-summary.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload generated video
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-video-output
+          path: storage/tasks/**/final-*.mp4
+          if-no-files-found: ignore
+          retention-days: 7

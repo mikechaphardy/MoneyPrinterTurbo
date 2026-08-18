@@ -1,0 +1,63 @@
+# =============================================================================
+# Daily video routine / Rotation quotidienne des sujets
+# =============================================================================
+#
+# Used by daily_video.py. The topic is picked from the run date, so the routine
+# needs no persisted state and re-running a day reproduces the same video:
+#
+#     index = date.toordinal() % number_of_topics
+#
+# Adding or removing a topic shifts which day maps to which topic. That is
+# harmless for a rotating list, but keep it in mind if you rely on a fixed
+# schedule: append new topics at the end rather than inserting them.
+#
+# Check what would run for a given day without generating anything:
+#     uv run python daily_video.py --date 2026-01-15 --dry-run
+
+# Options shared by every topic. Each key maps to the matching cli.py flag
+# (video_aspect -> --video-aspect); run `uv run python cli.py --help` for the
+# full list. Any topic below can override any of these.
+[defaults]
+video_aspect = "9:16"
+video_source = "pexels"
+paragraph_number = 2
+video_language = "fr-FR"
+voice_name = "fr-FR-DeniseNeural-Female"
+# STHeitiMedium.ttc is tuned for Chinese; BeVietnamPro renders accented Latin
+# subtitles better.
+font_name = "BeVietnamPro-Bold.ttf"
+subtitle_enabled = true
+bgm_type = "random"
+video_transition_mode = "fade-in"
+
+# ---------------------------------------------------------------------------
+# Rotation. Replace these starter subjects with your own.
+# `subject` is required: it drives the script and is also used as the publish
+# title, so write it the way you want it to read on TikTok, Instagram, or
+# YouTube Shorts.
+# ---------------------------------------------------------------------------
+
+[[topics]]
+subject = "Trois erreurs qui font perdre de la valeur à une PME avant sa vente"
+
+[[topics]]
+subject = "Comment lire un bilan en moins de deux minutes"
+
+[[topics]]
+subject = "La différence entre chiffre d'affaires et trésorerie, expliquée simplement"
+
+[[topics]]
+subject = "Pourquoi la plupart des levées de fonds échouent"
+# A topic may override any option from [defaults].
+paragraph_number = 3
+
+[[topics]]
+subject = "Ce que regarde vraiment un acquéreur dans vos comptes"
+
+[[topics]]
+subject = "Trois indicateurs à suivre chaque mois quand on dirige une entreprise"
+# Explicit search terms skip the LLM keyword step and give steadier footage.
+video_terms = ["business meeting", "financial charts", "office work"]
+
+[[topics]]
+subject = "Faut-il s'endetter pour faire croître son entreprise ?"
